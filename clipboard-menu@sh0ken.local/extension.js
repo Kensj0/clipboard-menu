@@ -139,14 +139,16 @@ class ClipboardButton extends PanelMenu.Button {
 
     // Gör valt objekt till aktivt urklipp och flyttar det överst.
     _activate(entry) {
+        // Bilder kan inte aktiveras ännu: att sätta bild i urklippet fick skalet att frysa.
+        if (entry.kind === 'image') {
+            log('bild-aktivering avstängd');
+            return;
+        }
         try {
             this._ignoreUntil = Date.now() + SELF_SET_WINDOW_MS;
             const clip = St.Clipboard.get_default();
-            if (entry.kind === 'image')
-                clip.set_content(St.ClipboardType.CLIPBOARD, IMAGE_MIME, entry.bytes);
-            else
-                clip.set_text(St.ClipboardType.CLIPBOARD, entry.text);
-            log(`aktiverat: ${entry.kind}`);
+            clip.set_text(St.ClipboardType.CLIPBOARD, entry.text);
+            log('aktiverat: text');
         } catch (e) {
             log(`fel vid aktivering: ${e}`);
         }
@@ -185,6 +187,8 @@ class ClipboardButton extends PanelMenu.Button {
             }));
             item.add_child(box);
 
+            if (entry.kind === 'image')
+                item.reactive = false;
             item.connect('activate', () => this._activate(entry));
             this.menu.addMenuItem(item);
         });
