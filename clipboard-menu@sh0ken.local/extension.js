@@ -36,15 +36,16 @@ class ClipboardButton extends PanelMenu.Button {
         });
     }
 
-    // Anropas när någon kopierar något (Ctrl+C, markering, skärmbild...)
-    onClipboardChanged() {
+    // Anropas när något kopieras (Ctrl+C, skärmbild) eller markeras (musmarkering).
+    // type är CLIPBOARD eller PRIMARY.
+    onSelectionChanged(type) {
         const clip = St.Clipboard.get_default();
-        clip.get_content(St.ClipboardType.CLIPBOARD, IMAGE_MIME, (_clip, bytes) => {
+        clip.get_content(type, IMAGE_MIME, (_clip, bytes) => {
             if (bytes && bytes.get_size() > 0 && bytes.get_size() <= MAX_IMAGE_BYTES) {
                 this._add({kind: 'image', bytes});
                 return;
             }
-            clip.get_text(St.ClipboardType.CLIPBOARD, (_c, text) => {
+            clip.get_text(type, (_c, text) => {
                 if (text && text.length > 0)
                     this._add({kind: 'text', text});
             });
@@ -140,8 +141,12 @@ export default class ClipboardMenuExtension extends Extension {
 
         const selection = global.display.get_selection();
         this._ownerChangedId = selection.connect('owner-changed', (sel, selectionType) => {
+            if (!this._button)
+                return;
             if (selectionType === Meta.SelectionType.SELECTION_CLIPBOARD)
-                this._button?.onClipboardChanged();
+                this._button.onSelectionChanged(St.ClipboardType.CLIPBOARD);
+            else if (selectionType === Meta.SelectionType.SELECTION_PRIMARY)
+                this._button.onSelectionChanged(St.ClipboardType.PRIMARY);
         });
         this._selection = selection;
     }

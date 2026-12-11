@@ -2,7 +2,7 @@
 
 En GNOME-extension som lägger en **Clipboard**-knapp i panelen (vänster sida). Den sparar det som hamnar i urklippet, både **text** och **skärmbilder**.
 
-- Markera text eller kopiera (Ctrl+C) så hamnar det i historiken.
+- Markera text med musen eller kopiera (Ctrl+C) så hamnar det i historiken.
 - Ta en skärmbild som kopieras till urklipp så hamnar bilden i historiken.
 - Öppna menyn och klicka på ett objekt för att göra det aktivt i urklippet igen. Prickan visar vad som ligger i urklippet just nu.
 - "Töm historiken" rensar listan.
@@ -26,6 +26,6 @@ Starta om GNOME Shell: på X11 tryck **Alt+F2**, skriv `r` och tryck Enter. Elle
 ## Begränsningar
 
 - Historiken ligger i minnet. Den försvinner när GNOME Shell startas om.
-- Bara urklippet (Ctrl+C/Ctrl+V) bevakas, inte markeringsbufferten (musmarkering + middleklick).
+- Musmarkering sparas i historiken, men klick i menyn sätter bara Ctrl+V-urklippet. Middleklick (som klistrar in markeringen) påverkas inte.
 - Bilder större än 10 MB sparas inte.
 - Max 30 objekt.
