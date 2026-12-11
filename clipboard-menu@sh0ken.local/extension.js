@@ -146,9 +146,18 @@ class ClipboardButton extends PanelMenu.Button {
         }
         try {
             this._ignoreUntil = Date.now() + SELF_SET_WINDOW_MS;
-            const clip = St.Clipboard.get_default();
-            clip.set_text(St.ClipboardType.CLIPBOARD, entry.text);
-            log('aktiverat: text');
+            // GNOME:s egen set_text höll inte kvar texten på den här datorn, så vi använder xclip.
+            const proc = Gio.Subprocess.new(
+                ['xclip', '-selection', 'clipboard'],
+                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+            proc.communicate_utf8_async(entry.text, null, (p, res) => {
+                try {
+                    p.communicate_utf8_finish(res);
+                } catch (e) {
+                    log(`xclip-fel: ${e}`);
+                }
+            });
+            log('aktiverat: text (xclip)');
         } catch (e) {
             log(`fel vid aktivering: ${e}`);
         }
