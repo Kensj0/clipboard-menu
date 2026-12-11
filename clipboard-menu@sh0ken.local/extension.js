@@ -84,6 +84,9 @@ class ClipboardButton extends PanelMenu.Button {
                         return;
                     if (text && text.length > 0) {
                         this._add({kind: 'text', text});
+                        // En markering ska gå till urklippet, så att Ctrl+V klistrar in den
+                        if (type === St.ClipboardType.PRIMARY)
+                            this._setClipboardText(text, 'markering');
                         return;
                     }
                     // Ingen text: kolla efter PNG-bild (bara för Ctrl+C-urklippet)
@@ -137,6 +140,27 @@ class ClipboardButton extends PanelMenu.Button {
         log(`lagrat: ${entry.kind}${entry.kind === 'text' ? ` (${entry.text.length} tecken)` : ''}`);
     }
 
+    // Sätter Ctrl+V-urklippet till texten. GNOME:s egen set_text höll inte kvar texten
+    // på den här datorn, så vi använder xclip.
+    _setClipboardText(text, reason) {
+        try {
+            this._ignoreUntil = Date.now() + SELF_SET_WINDOW_MS;
+            const proc = Gio.Subprocess.new(
+                ['xclip', '-selection', 'clipboard'],
+                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+            proc.communicate_utf8_async(text, null, (p, res) => {
+                try {
+                    p.communicate_utf8_finish(res);
+                } catch (e) {
+                    log(`xclip-fel: ${e}`);
+                }
+            });
+            log(`urklipp satt (${reason}, ${text.length} tecken)`);
+        } catch (e) {
+            log(`fel vid urklippssättning: ${e}`);
+        }
+    }
+
     // Gör valt objekt till aktivt urklipp och flyttar det överst.
     _activate(entry) {
         // Bilder kan inte aktiveras ännu: att sätta bild i urklippet fick skalet att frysa.
@@ -144,23 +168,7 @@ class ClipboardButton extends PanelMenu.Button {
             log('bild-aktivering avstängd');
             return;
         }
-        try {
-            this._ignoreUntil = Date.now() + SELF_SET_WINDOW_MS;
-            // GNOME:s egen set_text höll inte kvar texten på den här datorn, så vi använder xclip.
-            const proc = Gio.Subprocess.new(
-                ['xclip', '-selection', 'clipboard'],
-                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
-            proc.communicate_utf8_async(entry.text, null, (p, res) => {
-                try {
-                    p.communicate_utf8_finish(res);
-                } catch (e) {
-                    log(`xclip-fel: ${e}`);
-                }
-            });
-            log('aktiverat: text (xclip)');
-        } catch (e) {
-            log(`fel vid aktivering: ${e}`);
-        }
+        this._setClipboardText(entry.text, 'aktivering');
         this._entries = this._entries.filter(e => e !== entry);
         this._entries.unshift(entry);
         this.menu.close();
