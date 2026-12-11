@@ -1,0 +1,7 @@
+{
+  "name": "Clipboard",
+  "description": "Urklippshistorik med text och skärmbilder. Klicka i menyn för att göra ett objekt aktivt igen.",
+  "uuid": "clipboard-menu@sh0ken.local",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "version": 1
+}
