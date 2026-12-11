@@ -25,6 +25,41 @@ const SELF_SET_WINDOW_MS = 1000;
 
 const LOG_DIR = GLib.build_filenamev([GLib.get_user_state_dir(), 'clipboard-menu']);
 const LOG_PATH = GLib.build_filenamev([LOG_DIR, 'log.txt']);
+const SETTINGS_PATH = GLib.build_filenamev([LOG_DIR, 'settings.json']);
+const CLICK_PATH = GLib.build_filenamev([LOG_DIR, 'click.wav']);
+// Minsta tid mellan två klick (ms), så att markering inte låter som en skrällig serie
+const CLICK_DEBOUNCE_MS = 150;
+
+// Ett kort, diskret klick (40 ms, 1800 Hz, avtonande) som WAV-fil
+function makeClickWav() {
+    const rate = 22050;
+    const n = Math.floor(rate * 0.04);
+    const data = new Uint8Array(44 + n * 2);
+    const dv = new DataView(data.buffer);
+    const ascii = (offset, s) => {
+        for (let i = 0; i < s.length; i++)
+            data[offset + i] = s.charCodeAt(i);
+    };
+    ascii(0, 'RIFF');
+    dv.setUint32(4, 36 + n * 2, true);
+    ascii(8, 'WAVE');
+    ascii(12, 'fmt ');
+    dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true);
+    dv.setUint32(24, rate, true);
+    dv.setUint32(28, rate * 2, true);
+    dv.setUint16(32, 2, true);
+    dv.setUint16(34, 16, true);
+    ascii(36, 'data');
+    dv.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+        const t = i / rate;
+        const s = Math.sin(2 * Math.PI * 1800 * t) * Math.exp(-t * 120) * 0.3;
+        dv.setInt16(44 + i * 2, Math.round(s * 32767), true);
+    }
+    return data;
+}
 
 function log(message) {
     try {
@@ -36,6 +71,26 @@ function log(message) {
         stream.close(null);
     } catch (e) {
         // Loggningen får aldrig krascha tillägget
+    }
+}
+
+function loadSettings() {
+    try {
+        const [ok, contents] = GLib.file_get_contents(SETTINGS_PATH);
+        if (ok)
+            return JSON.parse(new TextDecoder().decode(contents));
+    } catch (e) {
+        // Saknas eller är trasig: använd standardvärden
+    }
+    return {};
+}
+
+function saveSettings(settings) {
+    try {
+        GLib.mkdir_with_parents(LOG_DIR, 0o755);
+        GLib.file_set_contents(SETTINGS_PATH, JSON.stringify(settings));
+    } catch (e) {
+        log(`kunde inte spara inställningar: ${e}`);
     }
 }
 
@@ -59,6 +114,8 @@ class ClipboardButton extends PanelMenu.Button {
         this._entries = [];
         this._destroyed = false;
         this._ignoreUntil = 0;
+        this._lastClick = 0;
+        this._soundOn = loadSettings().soundOn !== false;
         this._rebuild();
         this.menu.connect('open-state-changed', (menu, isOpen) => {
             if (isOpen)
@@ -138,6 +195,30 @@ class ClipboardButton extends PanelMenu.Button {
         if (this._entries.length > MAX_ENTRIES)
             this._entries.length = MAX_ENTRIES;
         log(`lagrat: ${entry.kind}${entry.kind === 'text' ? ` (${entry.text.length} tecken)` : ''}`);
+        this._playClick();
+    }
+
+    // Spelar det korta klicket om ljudet är på. Sparar WAV-filen första gången.
+    _playClick() {
+        if (!this._soundOn)
+            return;
+        const now = Date.now();
+        if (now - this._lastClick < CLICK_DEBOUNCE_MS)
+            return;
+        this._lastClick = now;
+        try {
+            if (!GLib.file_test(CLICK_PATH, GLib.FileTest.EXISTS)) {
+                GLib.mkdir_with_parents(LOG_DIR, 0o755);
+                Gio.File.new_for_path(CLICK_PATH).replace_contents(
+                    makeClickWav(), null, false, Gio.FileCreateFlags.NONE, null);
+            }
+            const proc = Gio.Subprocess.new(
+                ['pw-play', CLICK_PATH],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+            proc.wait_async(null, () => {});
+        } catch (e) {
+            log(`fel vid klickljud: ${e}`);
+        }
     }
 
     // Sätter Ctrl+V-urklippet till texten. GNOME:s egen set_text höll inte kvar texten
@@ -215,6 +296,12 @@ class ClipboardButton extends PanelMenu.Button {
         });
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        const sound = new PopupMenu.PopupSwitchMenuItem('Klickljud vid kopiering', this._soundOn);
+        sound.connect('toggled', (item, state) => {
+            this._soundOn = state;
+            saveSettings({soundOn: state});
+        });
+        this.menu.addMenuItem(sound);
         const clear = new PopupMenu.PopupMenuItem('Töm historiken');
         clear.connect('activate', () => {
             this._entries = [];
