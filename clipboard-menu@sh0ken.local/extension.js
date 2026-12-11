@@ -142,19 +142,23 @@ class ClipboardButton extends PanelMenu.Button {
 
     // Sätter Ctrl+V-urklippet till texten. GNOME:s egen set_text höll inte kvar texten
     // på den här datorn, så vi använder xclip.
+    // Sätter både Ctrl+V-urklippet (clipboard) och mittenknappens buffert (primary),
+    // så att Ctrl+V och mushjulet ger samma text.
     _setClipboardText(text, reason) {
         try {
             this._ignoreUntil = Date.now() + SELF_SET_WINDOW_MS;
-            const proc = Gio.Subprocess.new(
-                ['xclip', '-selection', 'clipboard'],
-                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
-            proc.communicate_utf8_async(text, null, (p, res) => {
-                try {
-                    p.communicate_utf8_finish(res);
-                } catch (e) {
-                    log(`xclip-fel: ${e}`);
-                }
-            });
+            for (const selection of ['clipboard', 'primary']) {
+                const proc = Gio.Subprocess.new(
+                    ['xclip', '-selection', selection],
+                    Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+                proc.communicate_utf8_async(text, null, (p, res) => {
+                    try {
+                        p.communicate_utf8_finish(res);
+                    } catch (e) {
+                        log(`xclip-fel (${selection}): ${e}`);
+                    }
+                });
+            }
             log(`urklipp satt (${reason}, ${text.length} tecken)`);
         } catch (e) {
             log(`fel vid urklippssättning: ${e}`);
