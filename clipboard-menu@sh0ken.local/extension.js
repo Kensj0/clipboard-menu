@@ -1,6 +1,7 @@
 // Clipboard-meny: sparar historiken över text och skärmbilder som hamnar i urklippet.
 // Lyssnar på urklippsändringar via Meta.Selection ("owner-changed"), så ingen polling.
 // Klick i menyn gör objektet till aktivt urklipp igen.
+// Fel loggas till ~/.local/state/clipboard-menu/log.txt (innehåll loggas aldrig).
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -17,6 +18,33 @@ const MAX_ENTRIES = 30;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const PREVIEW_CHARS = 80;
 const IMAGE_MIME = 'image/png';
+// Så här många första byte måste vara PNG-signaturen för att räknas som bild
+const PNG_SIGNATURE = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+// Ignorera urklippsändringar som vi själva orsakat under så här lång tid (ms)
+const SELF_SET_WINDOW_MS = 1000;
+
+const LOG_DIR = GLib.build_filenamev([GLib.get_user_state_dir(), 'clipboard-menu']);
+const LOG_PATH = GLib.build_filenamev([LOG_DIR, 'log.txt']);
+
+function log(message) {
+    try {
+        GLib.mkdir_with_parents(LOG_DIR, 0o755);
+        const line = `${GLib.DateTime.new_now_local().format('%Y-%m-%d %H:%M:%S')}\t${message}\n`;
+        const file = Gio.File.new_for_path(LOG_PATH);
+        const stream = file.append_to(Gio.FileCreateFlags.NONE, null);
+        stream.write_all(new TextEncoder().encode(line), null);
+        stream.close(null);
+    } catch (e) {
+        // Loggningen får aldrig krascha tillägget
+    }
+}
+
+function isPng(bytes) {
+    const data = bytes.get_data();
+    if (!data || data.length < PNG_SIGNATURE.length)
+        return false;
+    return PNG_SIGNATURE.every((b, i) => data[i] === b);
+}
 
 const ClipboardButton = GObject.registerClass(
 class ClipboardButton extends PanelMenu.Button {
@@ -29,6 +57,8 @@ class ClipboardButton extends PanelMenu.Button {
 
         // Historiken ligger i minnet: den försvinner när skalet startas om.
         this._entries = [];
+        this._destroyed = false;
+        this._ignoreUntil = 0;
         this._rebuild();
         this.menu.connect('open-state-changed', (menu, isOpen) => {
             if (isOpen)
@@ -36,20 +66,56 @@ class ClipboardButton extends PanelMenu.Button {
         });
     }
 
+    destroy() {
+        this._destroyed = true;
+        super.destroy();
+    }
+
     // Anropas när något kopieras (Ctrl+C, skärmbild) eller markeras (musmarkering).
-    // type är CLIPBOARD eller PRIMARY.
+    // type är CLIPBOARD eller PRIMARY. Text kontrolleras först.
     onSelectionChanged(type) {
-        const clip = St.Clipboard.get_default();
-        clip.get_content(type, IMAGE_MIME, (_clip, bytes) => {
-            if (bytes && bytes.get_size() > 0 && bytes.get_size() <= MAX_IMAGE_BYTES) {
-                this._add({kind: 'image', bytes});
-                return;
-            }
+        if (this._destroyed || Date.now() < this._ignoreUntil)
+            return;
+        try {
+            const clip = St.Clipboard.get_default();
             clip.get_text(type, (_c, text) => {
-                if (text && text.length > 0)
-                    this._add({kind: 'text', text});
+                try {
+                    if (this._destroyed)
+                        return;
+                    if (text && text.length > 0) {
+                        this._add({kind: 'text', text});
+                        return;
+                    }
+                    // Ingen text: kolla efter PNG-bild (bara för Ctrl+C-urklippet)
+                    if (type !== St.ClipboardType.CLIPBOARD)
+                        return;
+                    clip.get_content(type, IMAGE_MIME, (_c2, bytes) => {
+                        try {
+                            if (this._destroyed)
+                                return;
+                            if (!bytes)
+                                return;
+                            const size = bytes.get_size();
+                            if (size === 0 || size > MAX_IMAGE_BYTES) {
+                                log(`bild ignorerad: storlek ${size}`);
+                                return;
+                            }
+                            if (!isPng(bytes)) {
+                                log('bild ignorerad: ingen PNG-signatur');
+                                return;
+                            }
+                            this._add({kind: 'image', bytes});
+                        } catch (e) {
+                            log(`fel vid bildkontroll: ${e}`);
+                        }
+                    });
+                } catch (e) {
+                    log(`fel vid textkontroll: ${e}`);
+                }
             });
-        });
+        } catch (e) {
+            log(`fel vid urklippsändring: ${e}`);
+        }
     }
 
     _hashOf(entry) {
@@ -68,15 +134,22 @@ class ClipboardButton extends PanelMenu.Button {
         this._entries.unshift(entry);
         if (this._entries.length > MAX_ENTRIES)
             this._entries.length = MAX_ENTRIES;
+        log(`lagrat: ${entry.kind}${entry.kind === 'text' ? ` (${entry.text.length} tecken)` : ''}`);
     }
 
     // Gör valt objekt till aktivt urklipp och flyttar det överst.
     _activate(entry) {
-        const clip = St.Clipboard.get_default();
-        if (entry.kind === 'image')
-            clip.set_content(St.ClipboardType.CLIPBOARD, IMAGE_MIME, entry.bytes);
-        else
-            clip.set_text(St.ClipboardType.CLIPBOARD, entry.text);
+        try {
+            this._ignoreUntil = Date.now() + SELF_SET_WINDOW_MS;
+            const clip = St.Clipboard.get_default();
+            if (entry.kind === 'image')
+                clip.set_content(St.ClipboardType.CLIPBOARD, IMAGE_MIME, entry.bytes);
+            else
+                clip.set_text(St.ClipboardType.CLIPBOARD, entry.text);
+            log(`aktiverat: ${entry.kind}`);
+        } catch (e) {
+            log(`fel vid aktivering: ${e}`);
+        }
         this._entries = this._entries.filter(e => e !== entry);
         this._entries.unshift(entry);
         this.menu.close();
@@ -103,14 +176,6 @@ class ClipboardButton extends PanelMenu.Button {
             // Prick framför det som ligger i urklippet just nu
             if (index === 0)
                 item.setOrnament(PopupMenu.Ornament.DOT);
-
-            if (entry.kind === 'image') {
-                item.add_child(new St.Icon({
-                    gicon: Gio.BytesIcon.new(entry.bytes),
-                    icon_size: 48,
-                    style_class: 'clipboard-menu-thumb',
-                }));
-            }
 
             const box = new St.BoxLayout({vertical: true, x_expand: true});
             box.add_child(new St.Label({text: this._previewOf(entry)}));
@@ -141,14 +206,19 @@ export default class ClipboardMenuExtension extends Extension {
 
         const selection = global.display.get_selection();
         this._ownerChangedId = selection.connect('owner-changed', (sel, selectionType) => {
-            if (!this._button)
-                return;
-            if (selectionType === Meta.SelectionType.SELECTION_CLIPBOARD)
-                this._button.onSelectionChanged(St.ClipboardType.CLIPBOARD);
-            else if (selectionType === Meta.SelectionType.SELECTION_PRIMARY)
-                this._button.onSelectionChanged(St.ClipboardType.PRIMARY);
+            try {
+                if (!this._button)
+                    return;
+                if (selectionType === Meta.SelectionType.SELECTION_CLIPBOARD)
+                    this._button.onSelectionChanged(St.ClipboardType.CLIPBOARD);
+                else if (selectionType === Meta.SelectionType.SELECTION_PRIMARY)
+                    this._button.onSelectionChanged(St.ClipboardType.PRIMARY);
+            } catch (e) {
+                log(`fel i owner-changed: ${e}`);
+            }
         });
         this._selection = selection;
+        log('tillägget aktiverat');
     }
 
     disable() {
@@ -159,5 +229,6 @@ export default class ClipboardMenuExtension extends Extension {
         this._selection = null;
         this._button?.destroy();
         this._button = null;
+        log('tillägget avaktiverat');
     }
 }

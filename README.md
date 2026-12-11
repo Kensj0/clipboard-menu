@@ -23,9 +23,14 @@ gnome-extensions enable clipboard-menu@sh0ken.local
 
 Starta om GNOME Shell: på X11 tryck **Alt+F2**, skriv `r` och tryck Enter. Eller logga ut och in igen.
 
+## Felsökning
+
+Fel och händelser (inte innehållet) loggas till `~/.local/state/clipboard-menu/log.txt`.
+
 ## Begränsningar
 
 - Historiken ligger i minnet. Den försvinner när GNOME Shell startas om.
 - Musmarkering sparas i historiken, men klick i menyn sätter bara Ctrl+V-urklippet. Middleklick (som klistrar in markeringen) påverkas inte.
-- Bilder större än 10 MB sparas inte.
+- Bilder större än 10 MB sparas inte, och bara PNG-bilder godkänns.
+- Skärmbilder visas som texten "Skärmbild" utan miniatyr.
 - Max 30 objekt.
