@@ -30,7 +30,6 @@ Fel och händelser (inte innehållet) loggas till `~/.local/state/clipboard-menu
 ## Begränsningar
 
 - Historiken ligger i minnet. Den försvinner när GNOME Shell startas om.
-- Musmarkering sparas i historiken, men klick i menyn sätter bara Ctrl+V-urklippet. Middleklick (som klistrar in markeringen) påverkas inte.
 - Bilder större än 10 MB sparas inte, och bara PNG-bilder godkänns.
 - Skärmbilder visas som texten "Skärmbild" utan miniatyr. Klicka på en för att göra den aktiv i urklippet.
 - Max 30 objekt.

@@ -127,10 +127,12 @@ class ClipboardButton extends PanelMenu.Button {
         super.destroy();
     }
 
-    // Anropas när något kopieras (Ctrl+C, skärmbild) eller markeras (musmarkering).
-    // type är CLIPBOARD eller PRIMARY. Text kontrolleras först.
+    // Anropas när något kopieras (Ctrl+C, skärmbild). Musmarkering (PRIMARY) ignoreras:
+    // där används bara Ctrl+C och Ctrl+V. Text kontrolleras först.
     onSelectionChanged(type) {
         if (this._destroyed || Date.now() < this._ignoreUntil)
+            return;
+        if (type === St.ClipboardType.PRIMARY)
             return;
         try {
             const clip = St.Clipboard.get_default();
@@ -140,9 +142,6 @@ class ClipboardButton extends PanelMenu.Button {
                         return;
                     if (text && text.length > 0) {
                         this._add({kind: 'text', text});
-                        // En markering ska gå till urklippet, så att Ctrl+V klistrar in den
-                        if (type === St.ClipboardType.PRIMARY)
-                            this._setClipboardText(text, 'markering');
                         return;
                     }
                     // Ingen text: kolla efter PNG-bild (bara för Ctrl+C-urklippet)
