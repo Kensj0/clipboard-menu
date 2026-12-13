@@ -253,14 +253,15 @@ class ClipboardButton extends PanelMenu.Button {
             const proc = Gio.Subprocess.new(
                 ['xclip', '-selection', 'clipboard', '-t', IMAGE_MIME],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
-            proc.communicate_async(GLib.Bytes.new(bytes), null, (p, res) => {
+            // bytes är redan ett GLib.Bytes (från St.Clipboard.get_content)
+            proc.communicate_async(bytes, null, (p, res) => {
                 try {
                     p.communicate_finish(res);
                 } catch (e) {
                     log(`xclip-fel (bild): ${e}`);
                 }
             });
-            log(`urklipp satt (bild, ${bytes.length} byte)`);
+            log(`urklipp satt (bild, ${bytes.get_size()} byte)`);
         } catch (e) {
             log(`fel vid bildurklipp: ${e}`);
         }
