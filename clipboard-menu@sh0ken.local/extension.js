@@ -246,14 +246,32 @@ class ClipboardButton extends PanelMenu.Button {
         }
     }
 
+    // Sätter PNG-bild i Ctrl+V-urklippet med xclip (samma väg som text, så inget frysningsrisk).
+    _setClipboardImage(bytes) {
+        try {
+            this._ignoreUntil = Date.now() + SELF_SET_WINDOW_MS;
+            const proc = Gio.Subprocess.new(
+                ['xclip', '-selection', 'clipboard', '-t', IMAGE_MIME],
+                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+            proc.communicate_async(GLib.Bytes.new(bytes), null, (p, res) => {
+                try {
+                    p.communicate_finish(res);
+                } catch (e) {
+                    log(`xclip-fel (bild): ${e}`);
+                }
+            });
+            log(`urklipp satt (bild, ${bytes.length} byte)`);
+        } catch (e) {
+            log(`fel vid bildurklipp: ${e}`);
+        }
+    }
+
     // Gör valt objekt till aktivt urklipp och flyttar det överst.
     _activate(entry) {
-        // Bilder kan inte aktiveras ännu: att sätta bild i urklippet fick skalet att frysa.
-        if (entry.kind === 'image') {
-            log('bild-aktivering avstängd');
-            return;
-        }
-        this._setClipboardText(entry.text, 'aktivering');
+        if (entry.kind === 'image')
+            this._setClipboardImage(entry.bytes);
+        else
+            this._setClipboardText(entry.text, 'aktivering');
         this._entries = this._entries.filter(e => e !== entry);
         this._entries.unshift(entry);
         this.menu.close();
@@ -289,8 +307,6 @@ class ClipboardButton extends PanelMenu.Button {
             }));
             item.add_child(box);
 
-            if (entry.kind === 'image')
-                item.reactive = false;
             item.connect('activate', () => this._activate(entry));
             this.menu.addMenuItem(item);
         });
