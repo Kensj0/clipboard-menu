@@ -94,8 +94,7 @@ function saveSettings(settings) {
     }
 }
 
-function isPng(bytes) {
-    const data = bytes.get_data();
+function isPng(data) {
     if (!data || data.length < PNG_SIGNATURE.length)
         return false;
     return PNG_SIGNATURE.every((b, i) => data[i] === b);
@@ -155,16 +154,18 @@ class ClipboardButton extends PanelMenu.Button {
                                 return;
                             if (!bytes)
                                 return;
-                            const size = bytes.get_size();
+                            // Kopiera: GNOME frigör 'bytes' när callbacken är klar.
+                            const data = bytes.toArray();
+                            const size = data.length;
                             if (size === 0 || size > MAX_IMAGE_BYTES) {
                                 log(`bild ignorerad: storlek ${size}`);
                                 return;
                             }
-                            if (!isPng(bytes)) {
+                            if (!isPng(data)) {
                                 log('bild ignorerad: ingen PNG-signatur');
                                 return;
                             }
-                            this._add({kind: 'image', bytes});
+                            this._add({kind: 'image', bytes: data});
                         } catch (e) {
                             log(`fel vid bildkontroll: ${e}`);
                         }
@@ -180,7 +181,7 @@ class ClipboardButton extends PanelMenu.Button {
 
     _hashOf(entry) {
         if (entry.kind === 'image')
-            return GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, entry.bytes);
+            return GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, entry.bytes);
         return GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, entry.text, -1);
     }
 
@@ -253,15 +254,14 @@ class ClipboardButton extends PanelMenu.Button {
             const proc = Gio.Subprocess.new(
                 ['xclip', '-selection', 'clipboard', '-t', IMAGE_MIME],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
-            // bytes är redan ett GLib.Bytes (från St.Clipboard.get_content)
-            proc.communicate_async(bytes, null, (p, res) => {
+            proc.communicate_async(GLib.Bytes.new(bytes), null, (p, res) => {
                 try {
                     p.communicate_finish(res);
                 } catch (e) {
                     log(`xclip-fel (bild): ${e}`);
                 }
             });
-            log(`urklipp satt (bild, ${bytes.get_size()} byte)`);
+            log(`urklipp satt (bild, ${bytes.length} byte)`);
         } catch (e) {
             log(`fel vid bildurklipp: ${e}`);
         }
